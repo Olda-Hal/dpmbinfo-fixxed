@@ -1,0 +1,9 @@
+# Android / Gradle
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+
+# Rust
+core/target/

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+
+    <application
+        android:name=".App"
+        android:label="DPMBinfo"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.DpmbNative"
+        android:allowBackup="false"
+        android:supportsRtl="true">
+        <meta-data android:name="com.google.android.geo.API_KEY" android:value="AIzaSyDjaRPMkCLIZmC7FAN7jQ6_wO-SAQSEQ5w"/>
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".StopPickerActivity" android:exported="false"/>
+        <activity android:name=".ConnectionResultsActivity" android:exported="false"/>
+        <activity android:name=".ConnectionDetailActivity" android:exported="false"/>
+        <activity android:name=".ConnectionMapActivity" android:exported="false"/>
+        <activity android:name=".DeparturesActivity" android:exported="false"/>
+        <activity android:name=".VehicleMapActivity" android:exported="false"/>
+        <activity android:name=".VehicleListActivity" android:exported="false"/>
+        <activity android:name=".EventsActivity" android:exported="false"/>
+        <activity android:name=".MapPointActivity" android:exported="false"/>
+        <activity android:name=".DiversionsActivity" android:exported="false"/>
+        <activity android:name=".SettingsActivity" android:exported="false"/>
+        <activity android:name=".BrnoSignInActivity" android:exported="false"/>
+        <activity android:name=".BrnoAccountActivity" android:exported="false"/>
+    </application>
+</manifest>

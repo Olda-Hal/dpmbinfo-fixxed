@@ -1,0 +1,3 @@
+-keep class cz.dpmb.nativeapp.Core { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-keepattributes *Annotation*

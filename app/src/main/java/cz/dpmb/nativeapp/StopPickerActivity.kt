@@ -51,7 +51,6 @@ class StopPickerActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var pendingSearch: Runnable? = null
     private var mode: String = "from"
-    private var favoritesOnly = false
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) {
@@ -290,6 +289,7 @@ class StopPickerActivity : AppCompatActivity() {
             val pin: android.widget.TextView = v.findViewWithTag("pin")
             val name: android.widget.TextView = v.findViewWithTag("name")
             val dist: android.widget.TextView = v.findViewWithTag("dist")
+            val heart: android.widget.TextView = v.findViewWithTag("heart")
             val row: LinearLayout = v as LinearLayout
         }
 
@@ -316,9 +316,15 @@ class StopPickerActivity : AppCompatActivity() {
                 tag = "dist"
                 setPadding(Ui.dp(ctx, 8f), 0, Ui.dp(ctx, 4f), 0)
             }
+            val heart = Ui.iconView(ctx, Icons.HEART, 19f, Colors.LIGHT_GRAY).apply {
+                tag = "heart"
+                setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 10f), Ui.dp(ctx, 6f), Ui.dp(ctx, 10f))
+                isClickable = true
+            }
             row.addView(pin)
             row.addView(name)
             row.addView(dist)
+            row.addView(heart)
             return VH(row)
         }
 
@@ -334,6 +340,23 @@ class StopPickerActivity : AppCompatActivity() {
                 holder.dist.visibility = View.VISIBLE
             } else {
                 holder.dist.visibility = View.GONE
+            }
+            val fav = !item.geo && App.isFavoriteStop(item.id)
+            holder.heart.visibility = if (item.geo) View.GONE else View.VISIBLE
+            holder.heart.text = String(Character.toChars(if (fav) Icons.HEART_FILLED else Icons.HEART))
+            holder.heart.setTextColor(if (fav) Colors.BLUE else Colors.LIGHT_GRAY)
+            holder.heart.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
+                val it = items.getOrNull(pos) ?: return@setOnClickListener
+                if (it.geo) return@setOnClickListener
+                App.toggleFavoriteStop(StopSel(it.name, it.id, it.lat, it.lon))
+                items[pos] = it.copy(isFavorite = App.isFavoriteStop(it.id))
+                if (edit.text.isNullOrEmpty()) {
+                    load("")
+                } else {
+                    notifyItemChanged(pos)
+                }
             }
             holder.row.setOnClickListener {
                 val pos = holder.bindingAdapterPosition

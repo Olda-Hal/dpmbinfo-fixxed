@@ -249,6 +249,7 @@ class DiversionsActivity : AppCompatActivity() {
                 setLineSpacing(0f, 1.15f)
                 maxLines = 5
                 ellipsize = TextUtils.TruncateAt.END
+                movementMethod = android.text.method.LinkMovementMethod.getInstance()
                 setOnClickListener {
                     if (maxLines == 5) {
                         maxLines = Int.MAX_VALUE

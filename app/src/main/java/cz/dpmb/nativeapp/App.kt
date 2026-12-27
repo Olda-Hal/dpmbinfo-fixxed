@@ -20,6 +20,8 @@ class App : Application() {
         }
         loadAccounts()
         loadFavorites()
+        TicketNotifier.ensureChannel(this)
+        TicketNotifier.schedule(this)
         // background preparation of stop/line cache + line colours
         Api.bg({
             Api.ensureStops(this)
@@ -67,6 +69,7 @@ class App : Application() {
 
         var accounts: MutableList<Account> = mutableListOf()
         var favoriteStops: MutableList<FavoriteStop> = mutableListOf()
+        var favoriteGroups: MutableList<FavoriteGroup> = mutableListOf()
 
         fun applyLang(l: String) {
             lang = l
@@ -76,10 +79,17 @@ class App : Application() {
         fun loadAccounts() {
             accounts = mutableListOf()
             try {
-                val arr = JSONArray(prefs.getString("accounts", "[]"))
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    accounts.add(Account(o.optString("email"), o.optString("password")))
+                var raw = prefs.getString("accounts_enc", null)
+                val migrated = raw == null
+                if (raw == null) raw = prefs.getString("accounts", null)
+                val plain = SecureStore.decrypt(raw)
+                if (plain != null) {
+                    val arr = JSONArray(plain)
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        accounts.add(Account(o.optString("email"), o.optString("password")))
+                    }
+                    if (migrated && raw != null) saveAccounts()
                 }
             } catch (_: Exception) {
             }
@@ -90,16 +100,73 @@ class App : Application() {
             for (a in accounts) {
                 arr.put(JSONObject().put("email", a.email).put("password", a.password))
             }
-            prefs.edit().putString("accounts", arr.toString()).apply()
+            val json = arr.toString()
+            val enc = SecureStore.encrypt(json)
+            if (enc != null) {
+                prefs.edit().putString("accounts_enc", enc).remove("accounts").apply()
+            }
+            // If the keystore is unavailable we keep the previous stored value
+            // instead of falling back to plaintext credentials.
+        }
+
+        fun ticketCacheKey(email: String): String = "brno_cache_" + email.lowercase()
+
+        fun getTicketCache(email: String): String? {
+            val key = ticketCacheKey(email)
+            val raw = prefs.getString(key, null) ?: return null
+            if (SecureStore.isEncrypted(raw)) return SecureStore.decrypt(raw)
+            // migrate legacy plaintext ticket cache
+            val enc = SecureStore.encrypt(raw)
+            if (enc != null) prefs.edit().putString(key, enc).apply()
+            return raw
+        }
+
+        fun putTicketCache(email: String, json: String) {
+            val key = ticketCacheKey(email)
+            val enc = SecureStore.encrypt(json) ?: return
+            prefs.edit().putString(key, enc).apply()
+        }
+
+        fun removeTicketCache(email: String) {
+            prefs.edit().remove(ticketCacheKey(email)).apply()
+        }
+
+        fun cachedTicketAccounts(): List<Pair<String, String>> {
+            val out = mutableListOf<Pair<String, String>>()
+            val keys = prefs.all.keys
+            for (k in keys) {
+                if (!k.startsWith("brno_cache_")) continue
+                val raw = prefs.getString(k, null) ?: continue
+                val json = SecureStore.decrypt(raw) ?: continue
+                out.add(Pair(k.removePrefix("brno_cache_"), json))
+            }
+            return out
         }
 
         fun loadFavorites() {
             favoriteStops = mutableListOf()
+            favoriteGroups = mutableListOf()
             try {
                 val arr = JSONArray(prefs.getString("favoriteStops", "[]"))
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     favoriteStops.add(FavoriteStop(o.optLong("id"), o.optString("name"), o.optDouble("lat", 0.0), o.optDouble("lon", 0.0)))
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                val arr = JSONArray(prefs.getString("favoriteGroups", "[]"))
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val stopsArr = o.optJSONArray("stops") ?: JSONArray()
+                    val stops = mutableListOf<FavoriteStop>()
+                    for (j in 0 until stopsArr.length()) {
+                        val so = stopsArr.optJSONObject(j) ?: continue
+                        stops.add(FavoriteStop(so.optLong("id"), so.optString("name"), so.optDouble("lat", 0.0), so.optDouble("lon", 0.0)))
+                    }
+                    if (stops.isNotEmpty()) {
+                        favoriteGroups.add(FavoriteGroup(o.optLong("id"), o.optString("name"), stops))
+                    }
                 }
             } catch (_: Exception) {
             }
@@ -110,7 +177,30 @@ class App : Application() {
             for (f in favoriteStops) {
                 arr.put(JSONObject().put("id", f.id).put("name", f.name).put("lat", f.lat).put("lon", f.lon))
             }
-            prefs.edit().putString("favoriteStops", arr.toString()).apply()
+            val groups = JSONArray()
+            for (g in favoriteGroups) {
+                val stopsArr = JSONArray()
+                for (f in g.stops) {
+                    stopsArr.put(JSONObject().put("id", f.id).put("name", f.name).put("lat", f.lat).put("lon", f.lon))
+                }
+                groups.put(JSONObject().put("id", g.id).put("name", g.name).put("stops", stopsArr))
+            }
+            prefs.edit()
+                .putString("favoriteStops", arr.toString())
+                .putString("favoriteGroups", groups.toString())
+                .apply()
+        }
+
+        fun addFavoriteGroup(name: String, stops: List<FavoriteStop>): FavoriteGroup {
+            val g = FavoriteGroup(System.currentTimeMillis(), name.ifBlank { stops.joinToString(" · ") { it.name } }, stops.take(3))
+            favoriteGroups.add(g)
+            saveFavorites()
+            return g
+        }
+
+        fun deleteFavoriteGroup(id: Long) {
+            favoriteGroups.removeAll { it.id == id }
+            saveFavorites()
         }
 
         fun isFavoriteStop(id: Long): Boolean = favoriteStops.any { it.id == id }
@@ -124,6 +214,7 @@ class App : Application() {
 
 data class Account(val email: String, val password: String)
 data class FavoriteStop(val id: Long, val name: String, val lat: Double, val lon: Double)
+data class FavoriteGroup(val id: Long, val name: String, val stops: List<FavoriteStop>)
 
 data class StopSel(
     val name: String,

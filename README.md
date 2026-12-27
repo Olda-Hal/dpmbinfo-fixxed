@@ -50,9 +50,13 @@ hlášky; chyba se ukáže až při hledání spojení / načítání dat.
   viditelnosti hesla), uložení účtů, přehled šalinkaret z `tickets_per_carrier`
   rozdělený na platné / před platností / neplatné se stavem a odpočtem,
   offline cache posledních jízdenek, detail s QR kódem (`eocjmk://` + token)
-  včetně zvětšení/zmenšení, mazání účtů.
+  včetně zvětšení/zmenšení, mazání účtů. Přihlašovací údaje i cache jízdenek jsou
+  šifrované přes Android Keystore (AES-GCM), zobrazené jízdenky lze ukládat jen
+  do zařízení. Aplikace denně upozorní na šalinkartu, která vyprší dnes nebo zítra
+  (notifikace vyžaduje oprávnění na Androidu 13+).
 - **Více:** Aktuální odjezdy (kompletní seznam zastávek, výběr zastávky + odjezdy
-  podle stanovišť, ikony klimatizace/nízkopodlažnosti/obsazenosti, auto-refresh 30 s),
+  podle stanovišť, oblíbené zastávky a skupiny oblíbených zastávek až po 3
+  zastávky, ikony klimatizace/nízkopodlažnosti/obsazenosti, auto-refresh 30 s),
   Poloha vozidel (Google mapa, **šipkové značky podle směru jízdy**, filtr podle typu
   vozidla / čísel linek / nízkopodlažnosti a přepínače zobrazení zpoždění+konečné,
   čísla kurzu a čísla vozu, info panel, detail vozidla, refresh 10 s),
@@ -135,8 +139,9 @@ emulátoru funguje jen přes překladač ARM→x86_64.)
 
 ## Poznámky / omezení
 
-- Přihlašovací údaje Brno iD jsou uložené v `SharedPreferences` (stejně jako
-  jednoduché bezpečnostní minimum; pro produkci by patřilo EncryptedSharedPreferences).
+- Přihlašovací údaje Brno iD a offline cache jízdenek jsou uložené v
+  `SharedPreferences` zašifrované AES-GCM klíčem v Android Keystore (`SecureStore.kt`);
+  staré nešifrované záznamy se při načtení automaticky přešifrují a smažou.
 - QR kód šalinkarty kóduje `eocjmk://` + `carrier_token` (odvozeno z modelu
   `TicketPerCarrierModel` v původní aplikaci); bez reálného účtu nebylo možné
   ověřit obsah QR na straně DPMB.
@@ -144,10 +149,8 @@ emulátoru funguje jen přes překladač ARM→x86_64.)
   pole) se trasa na mapě vykreslí jako spojnice zastávek ze souřadnic v cache.
 - Záměrně neobsahuje: onboarding, nákup jízdenek, zákaznický chat, on-demand
   dopravu, novinky, tarify, schémata linek, P+R, kontakty, „O aplikaci“.
-- Oproti původní Flutter appce zatím nejsou implementované některé pokročilé
-  funkce: skupiny oblíbených zastávek (až 3 zastávky), vrstvy značek
-  zastávek/událostí/výluk na mapě vozidel, barvení vozidel podle zpoždění/obsazenosti,
-  notifikace o blížícím se vypršení jízdenky a plná rich-html úprava textů
-  (zvýrazněné odkazy/obrázky).
+- Oproti původní Flutter appce zatím chybí především plná rich-html úprava textů
+  (obrázky a speciální zvýrazněné odkazy) – základní formátování a odkazy jsou
+  podporované přes `Html.fromHtml`.
 - Native knihovna používá `ureq` + `rustls` (gzip), takže nepotřebuje
   platformní TLS; velikost `libdpmb_core.so` (arm64) je ~1,5 MB.

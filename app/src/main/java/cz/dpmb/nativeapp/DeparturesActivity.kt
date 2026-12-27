@@ -1,6 +1,8 @@
 package cz.dpmb.nativeapp
 
 import android.Manifest
+import android.app.AlertDialog
+import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -20,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -51,6 +54,9 @@ class DeparturesActivity : AppCompatActivity() {
 
     private lateinit var titleView: TextView
     private lateinit var filterBtn: TextView
+    private lateinit var addGroupBtn: TextView
+    private lateinit var phase1Wrap: LinearLayout
+    private lateinit var groupsContainer: LinearLayout
     private lateinit var heartBtn: TextView
     private lateinit var refreshBtn: TextView
     private lateinit var searchBox: LinearLayout
@@ -193,6 +199,9 @@ class DeparturesActivity : AppCompatActivity() {
         filterBtn = makeTopIcon(ctx, Icons.LIST_FILTER).apply {
             setOnClickListener { toggleFilter() }
         }
+        addGroupBtn = makeTopIcon(ctx, Icons.PLUS).apply {
+            setOnClickListener { showCreateGroupDialog() }
+        }
         heartBtn = makeTopIcon(ctx, Icons.HEART).apply {
             setOnClickListener { toggleSelectedFavorite() }
         }
@@ -203,6 +212,7 @@ class DeparturesActivity : AppCompatActivity() {
             }
         }
         topBar.addView(filterBtn)
+        topBar.addView(addGroupBtn)
         topBar.addView(heartBtn)
         topBar.addView(refreshBtn)
         root.addView(topBar)
@@ -260,16 +270,33 @@ class DeparturesActivity : AppCompatActivity() {
         }
         root.addView(content)
 
-        stopsRecycler = RecyclerView(ctx).apply {
-            layoutManager = LinearLayoutManager(ctx)
-            adapter = stopsAdapter
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        phase1Wrap = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
-        content.addView(stopsRecycler)
+        groupsContainer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        phase1Wrap.addView(
+            groupsContainer,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        stopsRecycler = RecyclerView(ctx).apply {
+            layoutManager = LinearLayoutManager(ctx)
+            adapter = stopsAdapter
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        phase1Wrap.addView(stopsRecycler)
+        content.addView(phase1Wrap)
 
         pickerHint = Ui.tv(ctx, "", 15f, Colors.GRAY, Ui.regular(ctx)).apply {
             gravity = Gravity.CENTER
@@ -320,6 +347,8 @@ class DeparturesActivity : AppCompatActivity() {
 
     private fun updateTopIcons() {
         filterBtn.visibility = if (phase == 1) View.VISIBLE else View.GONE
+        addGroupBtn.visibility = if (phase == 1) View.VISIBLE else View.GONE
+        addGroupBtn.alpha = if (App.favoriteStops.size >= 1) 1f else 0.45f
         refreshBtn.visibility = if (phase == 2) View.VISIBLE else View.GONE
         filterBtn.alpha = if (favoritesOnly) 1f else 0.45f
         val stop = selectedStop
@@ -349,6 +378,143 @@ class DeparturesActivity : AppCompatActivity() {
         } else {
             stopsAdapter.notifyDataSetChanged()
         }
+    }
+
+    private fun showCreateGroupDialog() {
+        if (App.favoriteStops.isEmpty()) {
+            Ui.toast(
+                this,
+                t("Nejdřív si přidejte oblíbené zastávky", "Add some favorite stops first")
+            )
+            return
+        }
+        val ctx = this
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(ctx, 20f), Ui.dp(ctx, 8f), Ui.dp(ctx, 20f), Ui.dp(ctx, 8f))
+        }
+        val nameEdit = EditText(ctx).apply {
+            hint = ctx.t("Název skupiny (nepovinné)", "Group name (optional)")
+            setHintTextColor(Colors.LIGHT_GRAY)
+            setTextColor(Colors.BLACK)
+            setTextSize(15f)
+            typeface = Ui.regular(ctx)
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            background = Ui.roundRect(Colors.FIELD_BG, Ui.dp(ctx, 10f).toFloat())
+            setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 10f), Ui.dp(ctx, 12f), Ui.dp(ctx, 10f))
+        }
+        content.addView(nameEdit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        content.addView(
+            Ui.tv(ctx, ctx.t("Vyberte až 3 zastávky", "Choose up to 3 stops"), 13f, Colors.GRAY, Ui.regular(ctx)).apply {
+                setPadding(0, Ui.dp(ctx, 10f), 0, Ui.dp(ctx, 2f))
+            }
+        )
+        val checks = mutableListOf<CheckBox>()
+        val favs = App.favoriteStops.toList()
+        var onChecksChanged: (() -> Unit)? = null
+        for (f in favs) {
+            val cb = CheckBox(ctx).apply {
+                text = f.name
+                textSize = 15f
+                setTextColor(Colors.BLACK)
+                typeface = Ui.regular(ctx)
+                buttonTintList = ColorStateList.valueOf(Colors.RED)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked && checks.count { it.isChecked } > 3) {
+                        setChecked(false)
+                        Ui.toast(ctx, ctx.t("Skupina může mít nejvýše 3 zastávky", "A group can have at most 3 stops"))
+                    }
+                    onChecksChanged?.invoke()
+                }
+            }
+            checks.add(cb)
+            content.addView(cb)
+        }
+        val scroll = ScrollView(ctx).apply { addView(content) }
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle(ctx.t("Nová skupina zastávek", "New stop group"))
+            .setView(scroll)
+            .setPositiveButton(ctx.t("Vytvořit", "Create"), null)
+            .setNegativeButton(ctx.t("Zrušit", "Cancel"), null)
+            .create()
+        dialog.setOnShowListener {
+            val createBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            fun sync() {
+                createBtn.isEnabled = checks.any { it.isChecked }
+            }
+            onChecksChanged = { sync() }
+            sync()
+            createBtn.setOnClickListener {
+                val selected = favs.filterIndexed { i, _ -> checks[i].isChecked }
+                if (selected.isEmpty()) {
+                    Ui.toast(ctx, ctx.t("Vyberte alespoň jednu zastávku", "Choose at least one stop"))
+                    return@setOnClickListener
+                }
+                App.addFavoriteGroup(nameEdit.text.toString().trim(), selected)
+                updateTopIcons()
+                renderGroups()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun renderGroups() {
+        if (!::groupsContainer.isInitialized) return
+        groupsContainer.removeAllViews()
+        val q = currentQuery.trim()
+        if (phase != 1 || q.isNotEmpty() || App.favoriteGroups.isEmpty()) {
+            groupsContainer.visibility = View.GONE
+            return
+        }
+        val ctx = this
+        groupsContainer.visibility = View.VISIBLE
+        groupsContainer.addView(
+            Ui.tv(ctx, ctx.t("Skupiny zastávek", "Stop groups"), 14f, Colors.GRAY, Ui.semibold(ctx)).apply {
+                setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 8f), Ui.dp(ctx, 16f), Ui.dp(ctx, 4f))
+            }
+        )
+        for (g in App.favoriteGroups.toList()) {
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 10f), Ui.dp(ctx, 10f), Ui.dp(ctx, 10f))
+                background = RippleDrawable(ColorStateList.valueOf(0x22000000), null, null)
+                isClickable = true
+            }
+            val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(Ui.tv(ctx, g.name, 16f, Colors.BLACK, Ui.bold(ctx)))
+            texts.addView(Ui.tv(ctx, g.stops.joinToString(" · ") { it.name }, 13f, Colors.GRAY, Ui.regular(ctx)).apply {
+                setPadding(0, Ui.dp(ctx, 2f), 0, 0)
+            })
+            card.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val del = Ui.iconView(ctx, Icons.CLOSE, 16f, Colors.GRAY).apply {
+                setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 10f), Ui.dp(ctx, 8f), Ui.dp(ctx, 10f))
+                isClickable = true
+                setOnClickListener {
+                    AlertDialog.Builder(ctx)
+                        .setTitle(ctx.t("Smazat skupinu", "Delete group"))
+                        .setMessage(ctx.t("Opravdu smazat skupinu %s?", "Really delete group %s?").format(g.name))
+                        .setPositiveButton(ctx.t("Smazat", "Delete")) { _, _ ->
+                            App.deleteFavoriteGroup(g.id)
+                            renderGroups()
+                        }
+                        .setNegativeButton(ctx.t("Zrušit", "Cancel"), null)
+                        .show()
+                }
+            }
+            card.addView(del)
+            card.setOnClickListener {
+                val i = Intent(ctx, GroupDeparturesActivity::class.java)
+                i.putExtra(GroupDeparturesActivity.EXTRA_TITLE, g.name)
+                i.putExtra(GroupDeparturesActivity.EXTRA_STOPS_JSON, GroupDeparturesActivity.stopsJson(g.stops))
+                ctx.startActivity(i)
+            }
+            groupsContainer.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            groupsContainer.addView(Ui.divider(ctx))
+        }
+        groupsContainer.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, Ui.dp(ctx, 6f)) })
     }
 
     // ---------------------------------------------------------- location
@@ -394,6 +560,7 @@ class DeparturesActivity : AppCompatActivity() {
         val qn = norm(q)
         val la = lat
         val lo = lon
+        renderGroups()
 
         if (favoritesOnly) {
             val favs = App.favoriteStops.map { f ->
@@ -451,6 +618,7 @@ class DeparturesActivity : AppCompatActivity() {
         stopRows.clear()
         stopRows.addAll(rows)
         stopsAdapter.notifyDataSetChanged()
+        renderGroups()
         if (hint.isNotEmpty()) {
             pickerHint.text = hint
             pickerHint.visibility = View.VISIBLE
@@ -509,7 +677,7 @@ class DeparturesActivity : AppCompatActivity() {
         }
         titleView.text = stop.name
         searchBox.visibility = View.GONE
-        stopsRecycler.visibility = View.GONE
+        phase1Wrap.visibility = View.GONE
         pickerHint.visibility = View.GONE
         departuresScroll.visibility = View.VISIBLE
         departuresContainer.removeAllViews()
@@ -527,7 +695,7 @@ class DeparturesActivity : AppCompatActivity() {
         titleView.text = t("Aktuální odjezdy", "Current departures")
         searchBox.visibility = View.VISIBLE
         departuresScroll.visibility = View.GONE
-        stopsRecycler.visibility = View.VISIBLE
+        phase1Wrap.visibility = View.VISIBLE
         departuresContainer.removeAllViews()
         updateTopIcons()
         loadStops(currentQuery)

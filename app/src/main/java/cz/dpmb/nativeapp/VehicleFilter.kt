@@ -40,7 +40,8 @@ data class VehicleFilter(
     var sort: Int = 0,
     var showDelayStop: Boolean = true,
     var showCourse: Boolean = true,
-    var showVehicleNo: Boolean = true
+    var showVehicleNo: Boolean = true,
+    var mapColorMode: Int = 0
 ) {
     fun lineTokens(): List<String> =
         lines.split(',', ';', ' ').map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
@@ -56,7 +57,7 @@ data class VehicleFilter(
         return true
     }
 
-    fun copyState(): VehicleFilter = VehicleFilter(types.toMutableSet(), lines, lowFloorOnly, sort, showDelayStop, showCourse, showVehicleNo)
+    fun copyState(): VehicleFilter = VehicleFilter(types.toMutableSet(), lines, lowFloorOnly, sort, showDelayStop, showCourse, showVehicleNo, mapColorMode)
 
     companion object {
         fun filterAndSort(all: List<Vehicle>, filter: VehicleFilter): List<Vehicle> {
@@ -170,6 +171,28 @@ object VehicleFilterDialog {
             content.addView(cbDelay)
             content.addView(cbCourse)
             content.addView(cbVeh)
+
+            content.addView(sectionTitle(ctx.t("Barvení značek", "Marker colouring")))
+            val colorGroup = RadioGroup(ctx).apply { orientation = RadioGroup.VERTICAL }
+            val colorOptions = listOf(
+                0 to ctx.t("Barva linky", "Line colour"),
+                1 to ctx.t("Podle zpoždění", "By delay"),
+                2 to ctx.t("Podle obsazenosti", "By occupancy")
+            )
+            for ((value, label) in colorOptions) {
+                val rb = RadioButton(ctx).apply {
+                    id = value + 2000
+                    text = label
+                    textSize = 15f
+                    setTextColor(Colors.BLACK)
+                    typeface = Ui.regular(ctx)
+                    buttonTintList = ColorStateList.valueOf(Colors.RED)
+                    isChecked = draft.mapColorMode == value
+                }
+                colorGroup.addView(rb)
+            }
+            colorGroup.setOnCheckedChangeListener { _, checkedId -> draft.mapColorMode = checkedId - 2000 }
+            content.addView(colorGroup)
         }
 
         if (showSort) {

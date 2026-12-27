@@ -51,6 +51,9 @@ class MainActivity : AppCompatActivity() {
                 fragments[i] = supportFragmentManager.findFragmentByTag(tags[i])
             }
         }
+        if (intent?.getStringExtra("open_tab") == "card") {
+            currentTab = 2
+        }
         selectTab(currentTab, false)
     }
 
@@ -58,6 +61,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (shownLang != App.lang) {
             recreate()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getStringExtra("open_tab") == "card") {
+            selectTab(2, false)
         }
     }
 

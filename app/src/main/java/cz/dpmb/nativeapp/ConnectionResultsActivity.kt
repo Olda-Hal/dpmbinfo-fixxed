@@ -294,11 +294,30 @@ class ConnectionResultsActivity : AppCompatActivity() {
         allowNext = resp.allowNext
         allowPrevious = resp.allowPrevious
         val arr = json.optJSONArray("connections")
+        val oldById = items.associateBy { it.conn.id }
+        val seenIds = HashSet<Long>()
         val list = mutableListOf<ConnItem>()
         if (arr != null) {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                list.add(ConnItem(Connection.parse(o), o))
+                val conn = try {
+                    Connection.parse(o)
+                } catch (_: Exception) {
+                    continue
+                }
+                if (!seenIds.add(conn.id)) continue
+                // Keep an existing item (including any swiped leg alternatives) when the
+                // server returns the connection again in a prev/next page.
+                val existing = oldById[conn.id]
+                if (existing != null) {
+                    if (existing.altCache.isEmpty()) {
+                        existing.raw = o
+                        existing.conn = conn
+                    }
+                    list.add(existing)
+                } else {
+                    list.add(ConnItem(conn, o))
+                }
             }
         }
         if (list.isEmpty()) {

@@ -64,16 +64,32 @@ object ConnectionUi {
     }
 
     fun countdownText(ctx: Context, c: Connection): String {
-        val iso = if ((c.parts.maxOfOrNull { it.delay } ?: 0) > 0 && c.departureIso.isNotBlank()) {
-            // departureIso is scheduled; real departure ISO isn't stored on Connection, use scheduled time
-            c.departureIso
-        } else c.departureIso
         val target = try {
-            OffsetDateTime.parse(iso)
+            OffsetDateTime.parse(c.departureIso)
         } catch (_: Exception) {
             return c.departureTime
         }
-        val diff = Duration.between(OffsetDateTime.now(), target).toMillis()
+        val now = OffsetDateTime.now()
+        val today = now.toLocalDate()
+        val day = target.toLocalDate()
+        val timeText = try {
+            target.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (_: Exception) {
+            c.departureTime
+        }
+        if (day.isAfter(today)) {
+            return if (day == today.plusDays(1)) {
+                ctx.t("Zítra v %s", "Tomorrow at %s").format(timeText)
+            } else {
+                val d = day.format(java.time.format.DateTimeFormatter.ofPattern("d.M."))
+                ctx.t("%s v %s", "%s at %s").format(d, timeText)
+            }
+        }
+        if (day.isBefore(today)) {
+            val d = day.format(java.time.format.DateTimeFormatter.ofPattern("d.M."))
+            return ctx.t("%s v %s", "%s at %s").format(d, timeText)
+        }
+        val diff = Duration.between(now, target).toMillis()
         val minutes = ceil(diff / 60000.0).toLong()
         return when {
             minutes <= 0L -> ctx.t("Nyní", "Now")

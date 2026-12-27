@@ -1,6 +1,7 @@
 package cz.dpmb.nativeapp
 
 import android.Manifest
+import android.app.AlertDialog
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -32,6 +33,7 @@ import com.google.android.gms.maps.SupportMapFragment
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
 
@@ -54,6 +56,20 @@ class VehicleMapActivity : AppCompatActivity(), OnMapReadyCallback {
     private val markers = HashMap<Long, Marker>()
     private val markerIcons = HashMap<Long, String>()
     private val iconCache = HashMap<String, BitmapDescriptor>()
+    private val stopMarkers = HashMap<Long, Marker>()
+    private val overlayMarkers = mutableListOf<Marker>()
+    private val allStops = mutableListOf<StopPoint>()
+    private var stopsLoaded = false
+    private var stopsLoading = false
+    private var eventsLoaded = false
+    private var eventsLoading = false
+    private var diversionsLoaded = false
+    private var diversionsLoading = false
+    private var layerStops = false
+    private var layerEvents = false
+    private var layerDiversions = false
+
+    private data class StopPoint(val id: Long, val name: String, val lat: Double, val lon: Double)
 
     private var followingId: Long? = null
     private var filter = VehicleFilter()
@@ -90,6 +106,10 @@ class VehicleMapActivity : AppCompatActivity(), OnMapReadyCallback {
         filter.showDelayStop = App.prefs.getBoolean("mapShowDelayStop", true)
         filter.showCourse = App.prefs.getBoolean("mapShowCourse", true)
         filter.showVehicleNo = App.prefs.getBoolean("mapShowVehicleNo", true)
+        filter.mapColorMode = App.prefs.getInt("mapColorMode", 0)
+        layerStops = App.prefs.getBoolean("mapLayerStops", false)
+        layerEvents = App.prefs.getBoolean("mapLayerEvents", false)
+        layerDiversions = App.prefs.getBoolean("mapLayerDiversions", false)
 
         val ctx = this
         val root = LinearLayout(ctx).apply {
@@ -231,6 +251,14 @@ class VehicleMapActivity : AppCompatActivity(), OnMapReadyCallback {
         filterIcon = filterBtn
         bar.addView(filterBtn)
 
+        val layerBtn = Ui.iconView(ctx, Icons.PIN, 22f, Colors.BLUE).apply {
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 44f), Ui.dp(ctx, 44f))
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { openLayersDialog() }
+        }
+        bar.addView(layerBtn)
+
         val search = Ui.iconView(ctx, Icons.SEARCH, 22f, Colors.BLUE).apply {
             layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 44f), Ui.dp(ctx, 44f))
             gravity = Gravity.CENTER
@@ -287,6 +315,9 @@ class VehicleMapActivity : AppCompatActivity(), OnMapReadyCallback {
         map.setOnMapClickListener {
             hidePanel()
         }
+        map.setOnCameraIdleListener {
+            updateStopLayerMarkers()
+        }
 
         if (hasLocationPermission()) {
             enableMyLocation()
@@ -301,6 +332,238 @@ class VehicleMapActivity : AppCompatActivity(), OnMapReadyCallback {
         }
 
         syncMarkers()
+        refreshLayers()
+    }
+
+    private fun openLayersDialog() {
+        val ctx = this
+        val opts = arrayOf(
+            ctx.t("Zastávky", "Stops"),
+            ctx.t("Mimořádné události", "Extraordinary events"),
+            ctx.t("Změny v dopravě", "Diversions")
+        )
+        val checked = booleanArrayOf(layerStops, layerEvents, layerDiversions)
+        AlertDialog.Builder(ctx)
+            .setTitle(ctx.t("Vrstvy mapy", "Map layers"))
+            .setMultiChoiceItems(opts, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton(ctx.t("Použít", "Apply")) { _, _ ->
+                layerStops = checked[0]
+                layerEvents = checked[1]
+                layerDiversions = checked[2]
+                App.prefs.edit()
+                    .putBoolean("mapLayerStops", layerStops)
+                    .putBoolean("mapLayerEvents", layerEvents)
+                    .putBoolean("mapLayerDiversions", layerDiversions)
+                    .apply()
+                refreshLayers()
+            }
+            .setNegativeButton(ctx.t("Zrušit", "Cancel"), null)
+            .show()
+    }
+
+    private fun refreshLayers() {
+        if (layerStops) loadStopPoints()
+        if (layerEvents) loadEventMarkers()
+        if (layerDiversions) loadDiversionMarkers()
+        updateStopLayerMarkers()
+        if (!layerEvents) {
+            clearOverlayMarkers("event")
+            eventsLoaded = false
+        }
+        if (!layerDiversions) {
+            clearOverlayMarkers("diversion")
+            diversionsLoaded = false
+        }
+    }
+
+    private fun clearOverlayMarkers(kind: String) {
+        val it = overlayMarkers.iterator()
+        while (it.hasNext()) {
+            val m = it.next()
+            if (m.tag == kind) {
+                m.remove()
+                it.remove()
+            }
+        }
+    }
+
+    private fun loadStopPoints() {
+        if (stopsLoaded || stopsLoading) return
+        stopsLoading = true
+        val appCtx = applicationContext
+        Api.bg({
+            try {
+                Api.searchStops(appCtx, "", null, null)
+            } catch (_: Throwable) {
+                Api.ensureStops(appCtx)
+                Api.searchStops(appCtx, "", null, null)
+            }
+        }, { res ->
+            stopsLoading = false
+            if (isFinishing || isDestroyed) return@bg
+            val arr = res.getOrNull() ?: return@bg
+            val list = ArrayList<StopPoint>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optLong("id")
+                val name = o.optString("name")
+                val la = o.optDouble("lat", 0.0)
+                val lo = o.optDouble("lon", 0.0)
+                if (name.isNotBlank() && (la != 0.0 || lo != 0.0)) {
+                    list.add(StopPoint(id, name, la, lo))
+                }
+            }
+            allStops.clear()
+            allStops.addAll(list)
+            stopsLoaded = true
+            updateStopLayerMarkers()
+        })
+    }
+
+    private fun loadEventMarkers() {
+        if (eventsLoaded || eventsLoading) return
+        eventsLoading = true
+        Api.bg({ EventItem.parse(Api.getEvents()) }, { res ->
+            eventsLoading = false
+            if (isFinishing || isDestroyed) return@bg
+            val items = res.getOrNull() ?: return@bg
+            if (!layerEvents) {
+                eventsLoaded = false
+                return@bg
+            }
+            val map = googleMap ?: run {
+                eventsLoaded = false
+                return@bg
+            }
+            eventsLoaded = true
+            clearOverlayMarkers("event")
+            for (e in items) {
+                if (e.lat == 0.0 && e.lon == 0.0) continue
+                val m = map.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(e.lat, e.lon))
+                        .icon(layerDescriptor("event", 0xFFED7D1E.toInt()))
+                        .title(e.title)
+                        .snippet(listOf(e.place, e.cause).filter { it.isNotBlank() }.joinToString(" · "))
+                        .anchor(0.5f, 0.5f)
+                        .zIndex(0.7f)
+                )
+                if (m != null) {
+                    m.tag = "event"
+                    overlayMarkers.add(m)
+                }
+            }
+        })
+    }
+
+    private fun loadDiversionMarkers() {
+        if (diversionsLoaded || diversionsLoading) return
+        diversionsLoading = true
+        Api.bg({ DiversionItem.parse(Api.getDiversions()) }, { res ->
+            diversionsLoading = false
+            if (isFinishing || isDestroyed) return@bg
+            val items = res.getOrNull() ?: return@bg
+            if (!layerDiversions) {
+                diversionsLoaded = false
+                return@bg
+            }
+            val map = googleMap ?: run {
+                diversionsLoaded = false
+                return@bg
+            }
+            diversionsLoaded = true
+            clearOverlayMarkers("diversion")
+            for (d in items) {
+                if (d.lat == 0.0 && d.lon == 0.0) continue
+                val m = map.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(d.lat, d.lon))
+                        .icon(layerDescriptor("diversion", 0xFFDA2127.toInt()))
+                        .title(d.title)
+                        .snippet(d.number)
+                        .anchor(0.5f, 0.5f)
+                        .zIndex(0.7f)
+                )
+                if (m != null) {
+                    m.tag = "diversion"
+                    overlayMarkers.add(m)
+                }
+            }
+        })
+    }
+
+    private fun updateStopLayerMarkers() {
+        val map = googleMap ?: return
+        if (!layerStops) {
+            for (m in stopMarkers.values) m.remove()
+            stopMarkers.clear()
+            return
+        }
+        if (allStops.isEmpty()) {
+            if (!stopsLoaded && !stopsLoading) loadStopPoints()
+            return
+        }
+        val bounds: LatLngBounds = try {
+            map.projection.visibleRegion.latLngBounds
+        } catch (_: Exception) {
+            return
+        }
+        val center = map.cameraPosition.target
+        val visible = allStops.filter { bounds.contains(LatLng(it.lat, it.lon)) }
+            .sortedBy { sp ->
+                val dlat = sp.lat - center.latitude
+                val dlon = (sp.lon - center.longitude) * kotlin.math.cos(Math.toRadians(center.latitude))
+                dlat * dlat + dlon * dlon
+            }
+            .take(350)
+        val wantedIds = HashSet<Long>(visible.size)
+        for (sp in visible) {
+            wantedIds.add(sp.id)
+            if (stopMarkers.containsKey(sp.id)) continue
+            val m = map.addMarker(
+                MarkerOptions()
+                    .position(LatLng(sp.lat, sp.lon))
+                    .icon(layerDescriptor("stop", Colors.BLUE))
+                    .title(sp.name)
+                    .anchor(0.5f, 0.5f)
+                    .zIndex(0.5f)
+            )
+            if (m != null) {
+                m.tag = "stop"
+                stopMarkers[sp.id] = m
+            }
+        }
+        val obsolete = stopMarkers.keys.filter { !wantedIds.contains(it) }
+        for (id in obsolete) stopMarkers.remove(id)?.remove()
+    }
+
+    private fun layerDescriptor(kind: String, color: Int): BitmapDescriptor {
+        val key = "layer|$kind|$color"
+        iconCache[key]?.let { return it }
+        val ctx = this
+        val size = Ui.dp(ctx, if (kind == "stop") 14f else 22f)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.FILL
+        p.color = color
+        val r = size / 2f
+        if (kind == "stop") {
+            canvas.drawCircle(r, r, r - Ui.dp(ctx, 0.5f), p)
+            p.color = Colors.WHITE
+            canvas.drawCircle(r, r, r * 0.36f, p)
+        } else {
+            p.color = Colors.WHITE
+            canvas.drawCircle(r, r, r - Ui.dp(ctx, 1f), p)
+            p.color = color
+            canvas.drawCircle(r, r, r - Ui.dp(ctx, 2.5f), p)
+            p.color = Colors.WHITE
+            val w = Ui.dp(ctx, 2f)
+            canvas.drawRect(r - w / 2f, r * 0.5f, r + w / 2f, r * 1.5f, p)
+        }
+        val d = BitmapDescriptorFactory.fromBitmap(bmp)
+        iconCache[key] = d
+        return d
     }
 
     private fun openFilterDialog() {
@@ -310,6 +573,7 @@ class VehicleMapActivity : AppCompatActivity(), OnMapReadyCallback {
                 .putBoolean("mapShowDelayStop", filter.showDelayStop)
                 .putBoolean("mapShowCourse", filter.showCourse)
                 .putBoolean("mapShowVehicleNo", filter.showVehicleNo)
+                .putInt("mapColorMode", filter.mapColorMode)
                 .apply()
             filterIcon?.setTextColor(if (filter.hasActiveFilters()) Colors.RED else Colors.BLUE)
             val pv = panelVehicleId
@@ -384,7 +648,28 @@ class VehicleMapActivity : AppCompatActivity(), OnMapReadyCallback {
         for ((id, v) in vehicles) {
             if (!filter.matches(v)) continue
             seen.add(id)
-            val (bg, fg) = Ui.lineColor(this, v.lineName)
+            var (bg, fg) = Ui.lineColor(this, v.lineName)
+            when (filter.mapColorMode) {
+                1 -> {
+                    bg = when {
+                        v.delayMinutes <= 0 -> 0xFF148E01.toInt()
+                        v.delayMinutes <= 5 -> 0xFFED7D1E.toInt()
+                        else -> 0xFFDA2127.toInt()
+                    }
+                    fg = Colors.WHITE
+                }
+                2 -> {
+                    val occ = v.occupancyPercent
+                    bg = when {
+                        occ == null -> Colors.LIGHT_GRAY
+                        occ <= 35 -> ConnectionUi.COLOR_OCC_LOW
+                        occ <= 65 -> ConnectionUi.COLOR_OCC_MED
+                        occ <= 85 -> ConnectionUi.COLOR_OCC_HIGH
+                        else -> ConnectionUi.COLOR_OCC_CRIT
+                    }
+                    fg = Colors.WHITE
+                }
+            }
             val iconKey = v.lineName + "|" + bg + "|" + fg
             val pos = LatLng(v.lat, v.lon)
             val existing = markers[id]

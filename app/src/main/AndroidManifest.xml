@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <application
         android:name=".App"
@@ -25,6 +27,7 @@
         <activity android:name=".ConnectionDetailActivity" android:exported="false"/>
         <activity android:name=".ConnectionMapActivity" android:exported="false"/>
         <activity android:name=".DeparturesActivity" android:exported="false"/>
+        <activity android:name=".GroupDeparturesActivity" android:exported="false"/>
         <activity android:name=".VehicleMapActivity" android:exported="false"/>
         <activity android:name=".VehicleListActivity" android:exported="false"/>
         <activity android:name=".EventsActivity" android:exported="false"/>
@@ -33,5 +36,10 @@
         <activity android:name=".SettingsActivity" android:exported="false"/>
         <activity android:name=".BrnoSignInActivity" android:exported="false"/>
         <activity android:name=".BrnoAccountActivity" android:exported="false"/>
+        <receiver android:name=".TicketExpiryReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

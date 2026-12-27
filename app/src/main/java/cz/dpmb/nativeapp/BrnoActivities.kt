@@ -226,7 +226,6 @@ class BrnoAccountActivity : AppCompatActivity() {
         setContentView(root)
         Ui.applyInsets(root)
 
-        val cacheKey = "brno_cache_" + email.lowercase()
         fun addDeleteButton(container: LinearLayout) {
             val delete = Ui.tv(this, t("Smazat účet", "Delete account"), 15f, Colors.RED, Ui.semibold(this)).apply {
                 gravity = Gravity.CENTER
@@ -238,7 +237,7 @@ class BrnoAccountActivity : AppCompatActivity() {
                         .setPositiveButton(t("Smazat", "Delete")) { _, _ ->
                             App.accounts.removeAll { it.email.equals(email, ignoreCase = true) }
                             App.saveAccounts()
-                            App.prefs.edit().remove(cacheKey).apply()
+                            App.removeTicketCache(email)
                             finish()
                         }
                         .setNegativeButton(t("Zrušit", "Cancel"), null)
@@ -319,13 +318,14 @@ class BrnoAccountActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@bg
             progress.visibility = View.GONE
             val json = res.getOrNull()
-            val cachedJson = App.prefs.getString(cacheKey, null)
+            val cachedJson = App.getTicketCache(email)
             var done = false
             if (json != null) {
                 val auth = BrnoAuthResult.parse(json)
                 when (auth.result) {
                     "OK" -> {
-                        App.prefs.edit().putString(cacheKey, json.toString()).apply()
+                        App.putTicketCache(email, json.toString())
+                        TicketNotifier.schedule(this@BrnoAccountActivity)
                         renderTickets(auth, fromCache = false)
                         done = true
                     }
